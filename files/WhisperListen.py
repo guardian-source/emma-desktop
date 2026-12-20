@@ -9,7 +9,14 @@ from collections import deque
 from pathlib import Path
 
 
-MODEL = Path(r"C:\EMMA\Listen312\model")
+# The accuracy limit was the model itself: base.en is the smallest English model. Each
+# directory is tried in order, so a machine with only the original download still works
+# and a larger model is picked up as soon as it is installed.
+MODEL_DIRS = [
+    Path(r"C:\EMMA\Listen312\model-medium.en"),
+    Path(r"C:\EMMA\Listen312\model-small.en"),
+    Path(r"C:\EMMA\Listen312\model"),
+]
 TARGET = 16000
 FRAME_MS = 30
 TARGET_FRAME = TARGET * FRAME_MS // 1000
@@ -18,6 +25,49 @@ def emit(state, **kwargs):
     print(json.dumps({"state": state, **kwargs}, ensure_ascii=True), flush=True)
 
 DEVICE = None
+
+def enable_cuda_libraries():
+    """Make CUDA libraries installed as Python wheels visible to CTranslate2.
+
+    Windows does not search site-packages for DLLs, so a GPU build fails to start with
+    "cublas64_12.dll is not found" unless these folders are on the search path. Doing it
+    here keeps the GPU optional: without the wheels the attempt fails and the CPU is used.
+    """
+    if os.name != "nt":
+        return
+    base = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+    for part in ("cuda_runtime", "cublas", "cudnn"):
+        folder = base / part / "bin"
+        if folder.is_dir():
+            os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+            try:
+                os.add_dll_directory(str(folder))
+            except (AttributeError, OSError):
+                pass
+
+
+def load_model():
+    """Load the largest installed model on the GPU, falling back until something works.
+
+    Speech recognition is the part the person hears as wrong, so a GPU that cannot start
+    must never leave her deaf: every combination is tried and the first that loads wins.
+    """
+    from faster_whisper import WhisperModel
+    enable_cuda_libraries()
+    attempts = (("cuda", "float16"), ("cuda", "int8_float16"), ("cpu", "int8"))
+    problems = []
+    for directory in MODEL_DIRS:
+        if not all((directory / name).is_file() for name in ("model.bin", "config.json", "tokenizer.json")):
+            continue
+        for device, compute_type in attempts:
+            try:
+                model = WhisperModel(str(directory), device=device, compute_type=compute_type, local_files_only=True)
+                return model, directory.name + " on " + device + "/" + compute_type
+            except Exception as exc:
+                problems.append(directory.name + " " + device + ": " + str(exc)[:160])
+    detail = "; ".join(problems) if problems else "No model files found; install the base.en model first."
+    raise RuntimeError("No usable Whisper model. " + detail)
+
 
 def open_microphone():
     # A chosen microphone beats whichever device Windows calls default, because
@@ -192,11 +242,7 @@ def main():
     import numpy as np
     import sounddevice as sd
     import webrtcvad
-    from faster_whisper import WhisperModel
-    for name in ("model.bin", "config.json", "tokenizer.json"):
-        if not (MODEL / name).is_file():
-            raise FileNotFoundError("Whisper model is incomplete; install the base.en model first.")
-    model = WhisperModel(str(MODEL), device="cpu", compute_type="int8", local_files_only=True)
+    model, model_note = load_model()
     # Keep weights in RAM, but only open the microphone on an explicit
     # request from the dashboard. The process goes idle between turns.
     for command in sys.stdin:
@@ -236,6 +282,13 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--self-test"]:
             self_test()
+        elif sys.argv[1:] == ["--model-info"]:
+            # A diagnostic the person runs by hand, so it says plainly what loaded and where.
+            try:
+                _, note = load_model()
+                print("model: " + note)
+            except Exception as exc:
+                print("model: unavailable - " + str(exc)[:300])
         else:
             main()
     except Exception as exc:
