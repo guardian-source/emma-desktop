@@ -361,6 +361,9 @@ function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$tru
     $words=@(Get-MemoryWords $query)
     $personalOverview=$query -match '(?i)\b(?:what do you know about me|what have you learned about me|what do you remember about me)\b'
     $preferenceOverview=$query -match '(?i)\b(?:what|which) (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat are my (?:preferences|likes|favou?rites)\b'
+    # Asked about one named taste, a saved entry that names it back is the answer even when the
+    # wording of the question shares no key with it: "do I like tea" against "Yorkshire Tea".
+    $pointedPreference=$query -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:favou?rite|preferred|preference)\b|\bdo i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat \w+ do i (?:like|love|prefer|enjoy|favou?r)\b'
     $ranked=@()
     foreach($entry in $clean.entries) {
         if ($entry.category -eq 'lesson') {continue}
@@ -372,7 +375,8 @@ function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$tru
             $keyHit=$false
             foreach($k in $keys) {if (Test-EmmaWordMatch $word $k) {$keyHit=$true;break}}
             if ($keyHit) {$score+=4;continue}
-            foreach($v in $values) {if (Test-EmmaWordMatch $word $v) {$score++;break}}
+            $valuePoints=if ($pointedPreference) {2} else {1}
+            foreach($v in $values) {if (Test-EmmaWordMatch $word $v) {$score+=$valuePoints;break}}
         }
         if ($personalOverview) {$score+=4}
         # Asked what they like in general, every taste held is relevant even though the wording

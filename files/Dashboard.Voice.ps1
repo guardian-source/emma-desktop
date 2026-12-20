@@ -966,6 +966,40 @@ function Start-Conversation([string]$message) {
         }
     }
 
+    # A question about their own taste is answered from something they saved or not at all. Left to
+    # the model, the gap gets filled with something plausible, which is how a car nobody ever
+    # mentioned came to be described as theirs. This runs here, on the thread that can speak back,
+    # rather than inside the background worker where it could never answer.
+    if ($script:recallEnabled) {
+        $prefKind=Get-EmmaPreferenceQuestionKind $message
+        if ($prefKind) {
+            $reply=''
+            if (-not ($null -eq $memoryPersonalRecall -or $memoryPersonalRecall.Checked)) {
+                $reply='Personal recall is switched off in Memory, so I cannot check what I have saved about that.'
+            } else {
+                $saved=$false
+                try {
+                    $held=Read-EmmaKnowledge
+                    if ($prefKind -eq 'Broad') {
+                        foreach ($entry in $held.entries) {if ($entry.category -notin @('style','lesson')) {$saved=$true;break}}
+                    } else {
+                        $saved=Test-EmmaPreferenceSubjectHeld $held $message
+                    }
+                } catch {}
+                if (-not $saved) {$reply="I don't have that recorded. If you tell me, I can keep it."}
+            }
+            if ($reply) {
+                Pause-EmmaAction
+                Add-ConversationLine 'You' $message
+                Add-ConversationLine 'Emma' $reply
+                Set-VoiceMessage 'Answered from saved records; no model call.'
+                Add-EmmaLocalTurn $message $reply
+                Speak-VoiceReply $reply
+                return
+            }
+        }
+    }
+
     # The system clock is authoritative, so answer clock questions here with no model turn and
     # no commentary about the hour. This replaces hoping the model keeps to the wording.
     if (Test-EmmaClockQuestion $message) {
@@ -1188,30 +1222,6 @@ function Start-Conversation([string]$message) {
                     $usePersonal=(Test-PersonalRecall $q) -or (Test-ExplicitRecall $q)
                     $knowledge=Find-EmmaKnowledgeContext (Read-EmmaKnowledge) $q $true $usePersonal
                 } catch {}
-            }
-            if ($recallEnabled -and $personalRecall -and -not (Test-GuardianTopic ([string]$history[-1].content))) {
-                $prefKind=Get-EmmaPreferenceQuestionKind ([string]$history[-1].content)
-                if ($prefKind) {
-                    if ($prefKind -eq 'Broad') {
-                        # The wording of a general question rarely names an entry, so anything held
-                        # of that kind can answer it.
-                        $saved=Test-EmmaSavedPreference $knowledge
-                        if (-not $saved) {
-                            try {foreach($held in (Convert-EmmaKnowledge (Read-EmmaKnowledge)).entries) {if ($held.category -notin @('style','lesson')) {$saved=$true;break}}} catch {}
-                        }
-                    } else {
-                        # A pointed question is judged by whether the thing it names is saved. What the
-                        # recall score happened to surface is not evidence about that thing, and
-                        # answering on the strength of it is how a car nobody mentioned got named.
-                        try {$saved=Test-EmmaPreferenceSubjectHeld (Convert-EmmaKnowledge (Read-EmmaKnowledge)) ([string]$history[-1].content)} catch {}
-                    }
-                    if (-not $saved) {
-                        $said="I don't have that recorded. If you tell me, I can keep it."
-                        Add-EmmaLocalTurn ([string]$history[-1].content) $said
-                        Speak-VoiceReply $said
-                        return
-                    }
-                }
             }
             Invoke-LocalConversation $history $queue $profile $shared $recalled $guardianEvidence '' $knowledge $localDocuments $guidance
         }
