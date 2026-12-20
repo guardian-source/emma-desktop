@@ -65,6 +65,32 @@ function Test-PersonalRecall([string]$text) {
     if (Test-GuardianTopic $text) {return $false}
     return ($text -match '(?i)\b(?:my|mine|myself|about me|know me|who am i|what did i|when did i|where did i|i (?:like|love|prefer|enjoy|work|worked|live|lived|used to|remember|want|feel|felt|told you|said)|i.ve told you)\b')
 }
+# A question about the person's own taste has to be answered from something they actually saved.
+# It matters because the model will otherwise fill the gap with a plausible answer, which is how a
+# car nobody ever mentioned came to be described as theirs. A general question ("what do I like")
+# can draw on anything held; a pointed one ("what is my favourite car") needs a record of that thing.
+function Get-EmmaPreferenceQuestionKind([string]$question) {
+    if ([string]::IsNullOrWhiteSpace($question)) {return ''}
+    $q=$question.Trim()
+    if ($q.Length -gt 200) {return ''}
+    if ($q -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:favou?rite|preferred|preference)\b') {return 'Specific'}
+    if ($q -match '(?i)\bwhat(?:''s| is) my (?:favou?rite|preferred|preference)\b') {return 'Specific'}
+    if ($q -match '(?i)\bdo i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Specific'}
+    if ($q -match '(?i)\bwhat (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Broad'}
+    if ($q -match '(?i)\bwhat are my (?:preferences|likes|favou?rites)\b') {return 'Broad'}
+    return ''
+}
+# Knowledge arrives as one line per entry, prefixed with its category. A style note is guidance
+# about how to work, not a record of a taste, so it cannot stand in for one.
+function Test-EmmaSavedPreference([string]$knowledge) {
+    if ([string]::IsNullOrWhiteSpace($knowledge)) {return $false}
+    foreach($line in ($knowledge -split '\r?\n')) {
+        $t=$line.Trim()
+        if (-not $t) {continue}
+        if ($t -cnotmatch '^style \|') {return $true}
+    }
+    return $false
+}
 function Test-EmmaFollowUp([string]$message) {
     $text=$message.Trim() -replace '(?i)^emma[,\s]+',''
     return ($text -match '(?i)^(?:why\s*[?!.]*$|how so\b|go on\b|continue\b|elaborate\b|tell me more\b|what about (?:that|it|this|the previous)\b|what do you mean\b|explain (?:that|this|it)\b|challenge (?:that|your (?:last|previous) answer)\b|what (?:did|might) you (?:have )?overlook(?:ed)?|what makes you (?:think|say)\b|are you sure\b|and then\b|can you expand\b)')

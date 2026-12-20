@@ -1189,6 +1189,29 @@ function Start-Conversation([string]$message) {
                     $knowledge=Find-EmmaKnowledgeContext (Read-EmmaKnowledge) $q $true $usePersonal
                 } catch {}
             }
+            if ($recallEnabled -and $personalRecall -and -not (Test-GuardianTopic ([string]$history[-1].content))) {
+                $prefKind=Get-EmmaPreferenceQuestionKind ([string]$history[-1].content)
+                if ($prefKind) {
+                    $saved=Test-EmmaSavedPreference $knowledge
+                    if (-not $saved) {
+                        if ($prefKind -eq 'Broad') {
+                            # The wording of a general question rarely names an entry, so anything
+                            # held of that kind can still answer it.
+                            try {foreach($held in (Convert-EmmaKnowledge (Read-EmmaKnowledge)).entries) {if ($held.category -notin @('style','lesson')) {$saved=$true;break}}} catch {}
+                        } else {
+                            # A pointed question names its subject, which may be saved in an entry the
+                            # score did not surface. Only an unrecorded subject is turned away.
+                            try {$saved=Test-EmmaPreferenceSubjectHeld (Convert-EmmaKnowledge (Read-EmmaKnowledge)) ([string]$history[-1].content)} catch {}
+                        }
+                    }
+                    if (-not $saved) {
+                        $said="I don't have that recorded. If you tell me, I can keep it."
+                        Add-EmmaLocalTurn ([string]$history[-1].content) $said
+                        Speak-VoiceReply $said
+                        return
+                    }
+                }
+            }
             Invoke-LocalConversation $history $queue $profile $shared $recalled $guardianEvidence '' $knowledge $localDocuments $guidance
         }
         [void]$script:worker.AddScript($workScript.ToString()).AddArgument($script:voiceRoot).AddArgument($context).AddArgument($script:speechQueue).AddArgument($profileNotes.Text).AddArgument($script:lastGuardianEvidence).AddArgument([bool]$deepReasoning.Checked).AddArgument($script:reviewCancel).AddArgument([bool]$script:recallEnabled).AddArgument([bool]$memoryPersonalRecall.Checked).AddArgument($topic).AddArgument($researchPlan).AddArgument($approvedPagePlan).AddArgument([bool]$criticalResearch.Checked).AddArgument([bool]$readSources.Checked).AddArgument([bool]$docEnabled.Checked).AddArgument([bool]$autoDecision).AddArgument([bool]$extraApproved).AddArgument([bool]$challengeResearch.Checked).AddArgument([bool]$primaryApproved)

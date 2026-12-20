@@ -345,10 +345,22 @@ function Test-EmmaWordMatch([string]$left,[string]$right) {
     while($i -lt $short -and $a[$i] -ceq $b[$i]) {$i++}
     return ($i -ge 5)
 }
+# A pointed question names what it is about ("do I like tea"), which can be answered from a saved
+# entry even when the relevance score was too low to hand that entry over. The subject word is
+# looked for across everything saved, so only a genuinely unrecorded thing is turned away.
+function Test-EmmaPreferenceSubjectHeld($data,[string]$question) {
+    $generic=@('like','love','prefer','preferred','preference','favourite','favorite','enjoy','favour','favor','want','else','thing','things','kind','sort','type','even','actually','really')
+    $words=@(Get-MemoryWords $question | Where-Object {$_ -notin $generic})
+    if ($words.Count -eq 0) {return $true}
+    $blob=((@($data.entries) | ForEach-Object {([string]$_.key+' '+[string]$_.value)}) -join ' ').ToLowerInvariant()
+    foreach($w in $words) {if ($blob.Contains($w)) {return $true}}
+    return $false
+}
 function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$true,[bool]$allowPersonal=$true) {
     $clean=Convert-EmmaKnowledge $data
     $words=@(Get-MemoryWords $query)
     $personalOverview=$query -match '(?i)\b(?:what do you know about me|what have you learned about me|what do you remember about me)\b'
+    $preferenceOverview=$query -match '(?i)\b(?:what|which) (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat are my (?:preferences|likes|favou?rites)\b'
     $ranked=@()
     foreach($entry in $clean.entries) {
         if ($entry.category -eq 'lesson') {continue}
@@ -363,6 +375,9 @@ function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$tru
             foreach($v in $values) {if (Test-EmmaWordMatch $word $v) {$score++;break}}
         }
         if ($personalOverview) {$score+=4}
+        # Asked what they like in general, every taste held is relevant even though the wording
+        # names none of them, which is why such a question used to reach her carrying nothing.
+        if ($preferenceOverview -and $entry.category -notin @('style','lesson')) {$score+=4}
         if ($includeStyle -and $entry.category -eq 'style') {$score+=2}
         if ($score -lt 2) {continue}
         $ranked+=@([pscustomobject]@{score=$score;entry=$entry;updated=$entry.updated})
