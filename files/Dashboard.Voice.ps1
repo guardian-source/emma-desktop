@@ -980,7 +980,12 @@ function Start-Conversation([string]$message) {
                 $saved=$false
                 try {
                     $held=Read-EmmaKnowledge
-                    if ($prefKind -eq 'Broad') {
+                    if ($prefKind -eq 'List') {
+                        $values=@()
+                        foreach ($entry in $held.entries) {if ($entry.category -notin @('style','lesson')) {$values+=[string]$entry.value}}
+                        $saved=$values.Count -gt 0
+                        if ($saved) {$reply='From what you have saved: '+($values -join '; ')+'.'}
+                    } elseif ($prefKind -eq 'Broad') {
                         foreach ($entry in $held.entries) {if ($entry.category -notin @('style','lesson')) {$saved=$true;break}}
                     } else {
                         $saved=Test-EmmaPreferenceSubjectHeld $held $message
