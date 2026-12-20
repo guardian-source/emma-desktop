@@ -2182,16 +2182,27 @@ function Repair-EmmaMetaTalk([string]$answer) {
     $meta='(?i)\b(?:irrelevant|unrelated|does not (?:supply|confirm|address|cover|provide)|no other supplied|secondary (?:report|encyclop\w*|source)|provenance|citation chain|unverified|peer-reviewed|primary (?:records?|evidence|sources?))\b'
     $noun='(?i)\b(?:sources?|records?|evidence|extracts?|excerpts?|articles?|pages?|datasets?|corroborat\w*)\b'
     $prefix='(?i)^(?:the|these|those)?\s*(?:supplied|provided|retrieved|available)?\s*(?:records?|sources?|evidence|documents?|excerpts?|extracts?)\s+(?:state|states|show|shows|say|says|indicate|indicates|confirm|confirms|contain|contains|suggest|suggests|report|reports)\s+(?:that\s+)?'
-    $kept=New-Object System.Collections.Generic.List[string]
-    foreach($piece in [regex]::Split($answer,'(?<=[.!?])\s+')) {
-        $clean=([regex]::Replace($piece.Trim(),$prefix,'')).Trim()
-        if (-not $clean) {continue}
-        $clean=$clean.Substring(0,1).ToUpper()+$clean.Substring(1)
-        $drop=($clean -match $meta) -or (($clean -match $noun) -and ($clean -match '\[\d'))
-        if (-not $drop) {$kept.Add($clean)}
+    # Worked through a line at a time so that paragraphs and bulleted lists survive the pass.
+    # Joining every sentence with a space turned a list into one long line, which is a worse
+    # answer than the one she wrote even when every sentence in it was sound.
+    $nl=[Environment]::NewLine
+    $lines=New-Object System.Collections.Generic.List[string]
+    foreach($line in [regex]::Split($answer,'\r\n|\n')) {
+        if ([string]::IsNullOrWhiteSpace($line)) {$lines.Add('');continue}
+        $kept=New-Object System.Collections.Generic.List[string]
+        foreach($piece in [regex]::Split($line,'(?<=[.!?])\s+')) {
+            $clean=([regex]::Replace($piece.Trim(),$prefix,'')).Trim()
+            if (-not $clean) {continue}
+            $clean=$clean.Substring(0,1).ToUpper()+$clean.Substring(1)
+            $drop=($clean -match $meta) -or (($clean -match $noun) -and ($clean -match '\[\d'))
+            if (-not $drop) {$kept.Add($clean)}
+        }
+        # A line that loses all of its sentences goes with its own layout, leaving no empty gap.
+        if ($kept.Count -gt 0) {$lines.Add((($kept -join ' ') -replace '\s+',' ').Trim())}
     }
-    if (-not $kept.Count) {return $answer}
-    return (($kept -join ' ') -replace '\s+',' ').Trim()
+    $text=($lines -join $nl).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {return $answer}
+    return $text
 }
 # Judges whether a cited answer is actually supported by the records it cites. Content words in
 # the answer are looked for in the retrieved text, ignoring case and word endings. An answer that
