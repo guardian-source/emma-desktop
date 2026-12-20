@@ -469,6 +469,18 @@ function Invoke-LocalConversation($messages,$speechQueue,[string]$profile='',[st
         $result=Invoke-LocalModelBody $model ($retry | ConvertTo-Json -Depth 8 -Compress) $false $null
     }
     $result.Reply=Repair-EmmaFalseAttribution ([string]$result.Reply) ([string]$script:emmaUserText)
+    if (Test-EmmaSelfTasteQuestion ([string]$script:emmaUserText)) {
+        $tasteRepaired=Repair-EmmaInventedTasteClaim ([string]$result.Reply)
+        if ($tasteRepaired -ne [string]$result.Reply) {
+            $result.Reply=$tasteRepaired
+            # Words already spoken cannot be taken back, so what is left to say replaces them.
+            if ($spokeWhileWriting -and $null -ne $speechQueue) {
+                $dropped=''
+                while ($speechQueue.TryDequeue([ref]$dropped)) {}
+                $speechQueue.Enqueue([string]$result.Reply)
+            }
+        }
+    }
     if (Test-EmmaUnconfirmedWebClaim ([string]$result.Reply) ([bool]$researchEvidence)) {
         $result.Reply=Get-EmmaNoWebActionReply
         if ($spokeWhileWriting -and $null -ne $speechQueue) {
@@ -496,6 +508,28 @@ function Invoke-LocalConversation($messages,$speechQueue,[string]$profile='',[st
     if ($guidance -and -not (Test-GuardianTopic ([string]$messages[-1].content))) {$result | Add-Member -NotePropertyName GuidanceContextUsed -NotePropertyValue $true -Force}
     if ($libraryEvidence -and -not $researchEvidence) {$result | Add-Member -NotePropertyName LibrarySources -NotePropertyValue $libraryEvidence -Force}
     return $result
+}
+
+# Asked whether she likes or prefers something, a model will readily invent a taste with a history
+# behind it ("I have never been a fan", "I would rather have coffee"), which is precisely what she
+# has no record of. Wording in her instructions has not held, so the offending sentences are
+# removed from the finished reply and, if nothing survives, she says plainly that she has no record.
+function Test-EmmaSelfTasteQuestion([string]$text) {
+    if ([string]::IsNullOrWhiteSpace($text)) {return $false}
+    return [bool]($text -match "(?i)\b(?:do you (?:like|love|prefer|enjoy|favou?r)|are you (?:a|much of a) (?:great )?fan|what do you (?:think|make) of|how do you (?:find|like)|what's your favou?rite|which do you prefer|would you (?:like|prefer))\b")
+}
+
+function Repair-EmmaInventedTasteClaim([string]$text) {
+    if ([string]::IsNullOrWhiteSpace($text)) {return $text}
+    # Only claims about her own taste, not advice to the user, so the list stays narrow.
+    $claim="(?i)\b(?:I've (?:never|always|long)|I'd (?:rather|sooner) (?:have|drink|take|choose|stick|go for|be)|I prefer\b|my favou?rite|I used to\b|I'm not (?:much of )?a (?:great )?fan|I've (?:never )?(?:tasted|tried|had the pleasure)|I've (?:always )?(?:liked|disliked|preferred)|not sure if that's a preference)"
+    $kept=@()
+    foreach ($sentence in [regex]::Split(([string]$text).Trim(),'(?<=[.!?])\s+')) {
+        if ([string]::IsNullOrWhiteSpace($sentence)) {continue}
+        if ($sentence -notmatch $claim) {$kept+=$sentence.Trim()}
+    }
+    if ($kept.Count -eq 0) {return 'I have no record of my own preferences on that, so I will not invent one.'}
+    return ($kept -join ' ').Trim()
 }
 
 # The same fixed loopback transport is used for dialogue and the three review passes.
