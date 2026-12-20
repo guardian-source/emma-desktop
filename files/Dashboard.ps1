@@ -51,6 +51,7 @@ function New-Button([string]$label){
 }
 $refresh=New-Button 'Refresh local'
 $public=New-Button 'Fetch Bluesky totals'
+$downloads=New-Button 'Fetch download totals'
 $check=New-Button 'Check integrity'
 $copy=New-Button 'Copy summary'
 $auto=New-Object Windows.Forms.CheckBox
@@ -468,6 +469,7 @@ $reasoningBox.Text='Deep reasoning: three local review passes without web search
 $localBox=New-Output (New-Page 'Records' -InTools)
 $modelBox=New-Output (New-Page 'Models' -InTools)
 $publicBox=New-Output (New-Page 'Presence' -InTools)
+$downloadsBox=New-Output (New-Page 'Downloads' -InTools)
 $integrityBox=New-Output (New-Page 'Integrity' -InTools)
 $feedbackPage=New-Page 'Feedback' -InTools
 $feedback=New-Object Windows.Forms.TextBox
@@ -783,9 +785,18 @@ $script:pubHead=@(
     'Bluesky: https://bsky.app/profile/emmaa71.bsky.social'
     'The above links were previously confirmed; this dashboard does not recheck publication.'
     'YouTube: unverified | X: unverified | Facebook: unverified | Instagram: unverified'
-    'No public software release or agent deployment is verified.'
+    'Verified software release: https://github.com/guardian-source/emma-desktop (public, confirmed 2026-12-20)'
     ''
 ) -join [Environment]::NewLine
+$script:dlHead=@(
+    'PUBLIC DOWNLOAD TOTALS'
+    'Repository: https://github.com/guardian-source/emma-desktop'
+    'Installer: EMMA-Complete-Install.zip'
+    'The figures below are GitHub''s own count of how often that file was downloaded.'
+    'They are not a count of people, computers or completed installations, and GitHub may lag.'
+    ''
+) -join [Environment]::NewLine
+$downloadsBox.Text=$script:dlHead + "`r`nNo download totals fetched."
 $publicBox.Text=$script:pubHead + "`r`nNo public metrics fetched."
 $integrityBox.Text='Select Check integrity. Package checks do not audit Windows or prior EMMA versions.'
 $modelBox.Text='Select Refresh local to query Ollama at 127.0.0.1.'
@@ -819,6 +830,33 @@ $public.Add_Click({
         $status.Text='Public counts fetched. No external write or tracking.'
     }catch{
         $publicBox.Text=$script:pubHead+"`r`nPublic totals unavailable. No count inferred."
+        $status.Text='Public request unavailable; no automatic retry.'
+    }
+})
+$downloads.Add_Click({
+    if ($script:voiceArmed) {Stop-HandsFree}
+    Select-EmmaPage $downloadsBox.Parent
+    if([Windows.Forms.MessageBox]::Show('Fetch download totals for the published EMMA installer? GitHub will receive a standard HTTPS request from this PC, including its network IP. No account credentials or local files are sent.','Optional public request','YesNo','Question') -ne 'Yes'){$status.Text='Public request cancelled. Nothing was sent.';return}
+    $status.Text='Fetching download totals from GitHub...';$form.Refresh()
+    try{
+        $result=Get-FixedJson 'downloads';$stats=Convert-DownloadTotals $result.Data
+        $lines=@($script:dlHead)
+        $lines+='Fetched: '+(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+        $lines+=''
+        foreach($r in $stats.Releases){
+            $lines+=('Release '+$r.Tag+': '+$r.Count+' download(s)')
+            foreach($a in $r.Assets){$lines+=$a}
+        }
+        $lines+=''
+        $lines+='Total downloads: '+$stats.Total
+        $lines+='Read only. Nothing was sent to GitHub beyond the request itself.'
+        $downloadsBox.Text=($lines -join "`r`n")
+        $status.Text='Download totals fetched. No external write or tracking.'
+    }catch{
+        $downloadsBox.Text=$script:dlHead+"`r`nDownload totals unavailable. No count inferred."
+        if([string]$_.Exception.Message -match '403'){
+            $downloadsBox.Text=$script:dlHead+"`r`nGitHub refused this request, which usually means too many requests have come from this network address recently. No count is guessed at. Try again later."
+        }
         $status.Text='Public request unavailable; no automatic retry.'
     }
 })

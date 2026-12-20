@@ -53,6 +53,7 @@ function Get-FixedJson([string]$kind) {
         'models' { $uri = 'http://127.0.0.1:11434/api/tags' }
         'running' { $uri = 'http://127.0.0.1:11434/api/ps' }
         'public' { $uri = 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=emmaa71.bsky.social' }
+        'downloads' { $uri = 'https://api.github.com/repos/guardian-source/emma-desktop/releases?per_page=10' }
         default { throw 'Endpoint not allowed.' }
     }
     $request = [Net.HttpWebRequest][Net.WebRequest]::Create($uri)
@@ -64,6 +65,8 @@ function Get-FixedJson([string]$kind) {
     $request.ReadWriteTimeout = 5000
     $request.KeepAlive = $false
     $request.Accept = 'application/json'
+    # GitHub refuses a request that does not say who is asking, so every fixed request names itself.
+    $request.UserAgent = 'EMMA-Desktop/6.4'
     $response = $null; $stream = $null; $memory = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
     try {
@@ -97,6 +100,36 @@ function Convert-PublicCounts($data) {
         }
     }
     [pscustomobject]@{Followers=$data.followersCount;Following=$data.followsCount;Posts=$data.postsCount}
+}
+
+function Convert-DownloadTotals($data) {
+    # GitHub answers with a list of releases, each holding its files and how often each was
+    # fetched. Only those counts are read, and anything unexpected is refused rather than guessed at,
+    # so a changed response can never be shown as a number that is not real.
+    if ($null -eq $data) { throw 'Missing release list.' }
+    $rows = @()
+    $total = 0
+    foreach ($release in @($data)) {
+        if ($null -eq $release) { throw 'Malformed release entry.' }
+        $tag = $release.PSObject.Properties['tag_name']
+        if ($null -eq $tag -or $tag.Value -isnot [string] -or [string]::IsNullOrWhiteSpace([string]$tag.Value)) { throw 'Missing release tag.' }
+        $assets = $release.PSObject.Properties['assets']
+        if ($null -eq $assets -or $null -eq $assets.Value) { throw 'Missing release assets.' }
+        $sum = 0
+        $lines = @()
+        foreach ($asset in @($assets.Value)) {
+            if ($null -eq $asset) { throw 'Malformed asset entry.' }
+            $count = $asset.PSObject.Properties['download_count']
+            if ($null -eq $count -or ($count.Value -isnot [int] -and $count.Value -isnot [long]) -or $count.Value -lt 0) { throw 'Missing or invalid download count.' }
+            $name = $asset.PSObject.Properties['name']
+            if ($null -eq $name -or $name.Value -isnot [string]) { throw 'Missing asset name.' }
+            $sum += [long]$count.Value
+            $lines += ('  ' + [string]$name.Value + ': ' + [string]$count.Value)
+        }
+        $total += $sum
+        $rows += [pscustomobject]@{ Tag = [string]$tag.Value; Count = $sum; Assets = $lines }
+    }
+    [pscustomobject]@{ Total = $total; Releases = $rows }
 }
 
 function Get-ModelSummary {
