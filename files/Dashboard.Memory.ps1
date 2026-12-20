@@ -187,6 +187,25 @@ function Get-EmmaMemoryNote([string]$message) {
     }
     return ''
 }
+function Get-EmmaPersonalFact([string]$message) {
+    # Something the person says about themselves, such as where they live or when a birthday is,
+    # is only offered for keeping, never written down on its own. The sentence has to be a plain
+    # statement about the person, short and whole, so a question, a request or a remark with more
+    # than one clause is left to the normal conversation instead of being carved up.
+    if ([string]::IsNullOrWhiteSpace($message)) {return $null}
+    $t=$message.Trim()
+    if ($t.Length -lt 10 -or $t.Length -gt 200) {return $null}
+    if ($t -match '\?') {return $null}
+    if ($t -match '[.!]\s') {return $null}
+    if ($t -notmatch '(?i)^(?:my|our)\s+([\p{L}\p{Nd}][\p{L}\p{Nd} ''_-]{1,47}?)\s+(?:is|are|was|were)\s+(\S.{0,199})$') {return $null}
+    $rawKey=$Matches[1];$value=$Matches[2].Trim().TrimEnd('.','!')
+    if ($value.Length -lt 2) {return $null}
+    $key=Get-EmmaKnowledgeKey ($rawKey -replace "'",'')
+    if (-not $key) {return $null}
+    $category=if ($key -match '(?i)favou?rite') {'preference'} else {'fact'}
+    $stated=($t.TrimEnd('.','!') -replace '(?i)^(?:my|our)\s+','your ')
+    return [pscustomobject]@{Key=$key;Value=$value;Category=$category;Sentence=$stated}
+}
 function Add-EmmaProfileNote([string]$profile,[string]$note) {
     if ($note.Length -lt 3 -or $note.Length -gt 500 -or $note -match '[\x00-\x1f\x7f]') {throw 'Invalid memory note.'}
     $line='- '+$note

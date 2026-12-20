@@ -897,6 +897,55 @@ function Start-Conversation([string]$message) {
         return
     }
 
+    # A fact about the person is offered back in their own words and kept only if they agree, so
+    # nothing personal is written down on her own initiative and they can hear what she understood
+    # before it is stored. A different message retires the offer rather than leaving it hanging.
+    if ($script:pendingPersonalNote -and (Test-EmmaLookupAcceptance $message)) {
+        Pause-EmmaAction
+        Add-ConversationLine 'You' $message
+        $kept=$script:pendingPersonalNote
+        $script:pendingPersonalNote=$null
+        try {
+            $stored=Set-EmmaKnowledgeEntry (Read-EmmaKnowledge) $kept.Key $kept.Value $kept.Category
+            Write-EmmaKnowledge $stored
+            $reply='Kept: '+$kept.Sentence
+        } catch {
+            $reply='I could not keep that. Her memory file may be full.'
+        }
+        Add-ConversationLine 'Emma' $reply
+        Set-VoiceMessage 'Personal note answered locally; saved only with agreement.'
+        Speak-VoiceReply $reply
+        return
+    }
+    if ($script:pendingPersonalNote -and $message.Trim().Length -le 40 -and $message -match '(?i)^(?:no|nope|nah|not now|leave it|forget it)(?:[ .!]*)$') {
+        Pause-EmmaAction
+        Add-ConversationLine 'You' $message
+        $script:pendingPersonalNote=$null
+        $reply='Left it out.'
+        Add-ConversationLine 'Emma' $reply
+        Set-VoiceMessage 'Personal note offer declined.'
+        Speak-VoiceReply $reply
+        return
+    }
+    $script:pendingPersonalNote=$null
+    # Nothing is offered while personal recall is switched off, so the feature cannot quietly
+    # collect things the person has asked her not to keep.
+    $personalFact=if ($script:recallEnabled -and ($null -eq $memoryPersonalRecall -or $memoryPersonalRecall.Checked)) {Get-EmmaPersonalFact $message} else {$null}
+    if ($personalFact) {
+        $already=$false
+        try {foreach ($entry in (Read-EmmaKnowledge).entries) {if ($entry.key -ceq $personalFact.Key -and $entry.value -ceq $personalFact.Value) {$already=$true}}} catch {}
+        if (-not $already) {
+            Pause-EmmaAction
+            Add-ConversationLine 'You' $message
+            $script:pendingPersonalNote=$personalFact
+            $reply='I can remember that '+$personalFact.Sentence+'. Shall I?'
+            Add-ConversationLine 'Emma' $reply
+            Set-VoiceMessage 'Personal note offered; nothing saved yet.'
+            Speak-VoiceReply $reply
+            return
+        }
+    }
+
     # The system clock is authoritative, so answer clock questions here with no model turn and
     # no commentary about the hour. This replaces hoping the model keeps to the wording.
     if (Test-EmmaClockQuestion $message) {
