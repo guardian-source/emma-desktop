@@ -201,14 +201,36 @@ function Get-EmmaPersonalFact([string]$message) {
     # Grey", which is the same statement as the plain form and was being missed. The copula is
     # widened for the same reason: "would be" states a preference as plainly as "is".
     $lead='(?:(?:and|so|also|but|then|well|ok|okay|firstly|secondly|thirdly|finally)[,]?\s+){0,2}'
-    if ($t -notmatch ('(?i)^'+$lead+'(?:my|our)\s+([\p{L}\p{Nd}][\p{L}\p{Nd} ''_-]{1,47}?)\s+(?:is|are|was|were|would be|will be)\s+(\S.{0,199})$')) {return $null}
-    $rawKey=$Matches[1];$value=$Matches[2].Trim().TrimEnd('.','!')
-    if ($value.Length -lt 2) {return $null}
-    $key=Get-EmmaKnowledgeKey ($rawKey -replace "'",'')
-    if (-not $key) {return $null}
-    $category=if ($key -match '(?i)favou?rite') {'preference'} else {'fact'}
-    $stated=($t.TrimEnd('.','!') -replace ('(?i)^'+$lead+'(?:my|our)\s+'),'your ')
-    return [pscustomobject]@{Key=$key;Value=$value;Category=$category;Sentence=$stated}
+    if ($t -match ('(?i)^'+$lead+'(?:my|our)\s+([\p{L}\p{Nd}][\p{L}\p{Nd} ''_-]{1,47}?)\s+(?:is|are|was|were|would be|will be)\s+(\S.{0,199})$')) {
+        $rawKey=$Matches[1];$value=$Matches[2].Trim().TrimEnd('.','!')
+        if ($value.Length -lt 2) {return $null}
+        $key=Get-EmmaKnowledgeKey ($rawKey -replace "'",'')
+        if (-not $key) {return $null}
+        $category=if ($key -match '(?i)favou?rite') {'preference'} else {'fact'}
+        $stated=($t.TrimEnd('.','!') -replace ('(?i)^'+$lead+'(?:my|our)\s+'),'your ')
+        return [pscustomobject]@{Key=$key;Value=$value;Category=$category;Sentence=$stated}
+    }
+    # A preference is often stated without naming what it belongs to: "I prefer Earl Grey" has no
+    # "my ... is ..." to take a key from, so it used to pass by unoffered. The leading and trailing
+    # words of what they like become part of the key, so two different tastes cannot overwrite each
+    # other, and words that only point at something ("I like that") are left alone.
+    if ($t -match ('(?i)^'+$lead+'I\s+(?:really\s+|also\s+|actually\s+|just\s+|generally\s+|usually\s+)?(?:prefer|like|love|enjoy|favour|favor)\s+(\S.{0,199})$')) {
+        $value=($Matches[1].Trim()).TrimEnd('.','!').Trim()
+        if ($value -match '^(?i)(?:a|an|the)\s+(\S.*)$') {$value=$Matches[1].Trim()}
+        if ($value.Length -lt 4) {return $null}
+        $words=@([regex]::Matches($value,'[\p{L}\p{Nd}]+') | ForEach-Object {$_.Value.ToLowerInvariant()})
+        if ($words.Count -eq 0) {return $null}
+        $pointers=@('it','that','this','these','those','them','him','her','you','me','us','how','what','when','why','where','who','which','if','whether','my','your','his','their','our','being','doing','getting','going','having','there','then')
+        if ($words[0] -in $pointers) {return $null}
+        $tail=$words[$words.Count-1]
+        if ($tail -in $pointers) {return $null}
+        $keyWords=if ($words[0] -ceq $tail) {$words[0]} else {$words[0]+' '+$tail}
+        $key=Get-EmmaKnowledgeKey $keyWords
+        if (-not $key) {return $null}
+        $stated=('you '+($t.TrimEnd('.','!') -replace ('(?i)^'+$lead+'I\s+'),''))
+        return [pscustomobject]@{Key=$key;Value=$value;Category='preference';Sentence=$stated}
+    }
+    return $null
 }
 function Add-EmmaProfileNote([string]$profile,[string]$note) {
     if ($note.Length -lt 3 -or $note.Length -gt 500 -or $note -match '[\x00-\x1f\x7f]') {throw 'Invalid memory note.'}
