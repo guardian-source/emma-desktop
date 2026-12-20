@@ -1550,6 +1550,15 @@ function Test-EmmaLookupAcceptance([string]$message) {
     if ($t.Length -gt 60) {return $false}
     return [bool]($t -match '(?i)^(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|please|go ahead|do it|go on|look it up|look that up|check it|check that)(?:[ ,]+(?:please|then|emma|do|go ahead|look it up|look that up|check it|check that|that|for me))*[.!]*$')
 }
+function Test-EmmaPersonalMemoryQuestion([string]$question) {
+    # A question about the person themselves is answered from what they have told her, so the
+    # authority is the person, not a public record. Appending an offer to check their own memories
+    # against a public source reads as not having listened, and there is nothing public to check.
+    if ([string]::IsNullOrWhiteSpace($question)) {return $false}
+    $q=$question.Trim()
+    if ($q.Length -gt 300) {return $false}
+    return [bool]($q -match '(?i)\b(?:about me|about myself|remember me|know me|who am i|my (?:preferences?|profile|details|settings)|(?:what|that) i (?:just )?(?:said|told you))\b')
+}
 function Test-EmmaUnverifiedSpecifics([string]$question,[string]$reply) {
     # A specific claim about a named place, organisation or person, produced with no retrieved
     # records behind it, is the model's memory and can be invented. This test is deliberately
@@ -1589,7 +1598,10 @@ function Test-EmmaUnverifiedSpecifics([string]$question,[string]$reply) {
         $before=$q.Substring(0,$m.Index)
         if ($before -notmatch '(?:^|[.!?]\s+)$') {$named=$true;break}
     }
-    if (-not $named -and $q -match '\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b') {$named=$true}
+    # Case sensitive on purpose. PowerShell's -match ignores case, so the capital letter test
+    # was matching ordinary words such as "what do" and reading any two-word phrase as a named
+    # thing, which let the caveat attach to questions that name nothing at all.
+    if (-not $named -and $q -cmatch '\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b') {$named=$true}
     if (-not $named) {
         # People type in lower case, so an explicit "X of Y" subject still counts as a named
         # thing; otherwise the same question would be marked or not marked depending on shift.

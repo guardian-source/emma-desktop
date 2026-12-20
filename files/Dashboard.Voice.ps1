@@ -1629,7 +1629,9 @@ $voiceTimer.Add_Tick({
             # A specific claim about a named place, organisation or person with no retrieved records
             # behind it is model memory and can be invented, so it is marked plainly as unchecked
             # rather than left to read as verified. Detected facts stay in one place: the core test.
-            if (-not $answer.PSObject.Properties['ResearchSources'] -and -not $answer.PSObject.Properties['LibrarySources'] -and (Test-EmmaUnverifiedSpecifics ([string]$script:pendingMessage) ([string]$answer.Reply))) {
+            # Her own memories of the person are not public claims, so the caveat and the offer to
+            # look them up are skipped: the source for those is the person who told her.
+            if (-not $answer.PSObject.Properties['ResearchSources'] -and -not $answer.PSObject.Properties['LibrarySources'] -and -not (Test-EmmaPersonalMemoryQuestion ([string]$script:pendingMessage)) -and (Test-EmmaUnverifiedSpecifics ([string]$script:pendingMessage) ([string]$answer.Reply))) {
                 # A caveat on its own leaves the person holding an admission and no way to settle
                 # the question. Where a subject can be taken from what they asked, the caveat ends
                 # with an offer to look it up, and accepting that offer runs a search through the
