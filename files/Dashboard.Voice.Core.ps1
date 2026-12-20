@@ -78,6 +78,9 @@ function Get-EmmaPreferenceQuestionKind([string]$question) {
     if ($q -match '(?i)\bdo i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Specific'}
     if ($q -match '(?i)\bwhat (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Broad'}
     if ($q -match '(?i)\bwhat are my (?:preferences|likes|favou?rites)\b') {return 'Broad'}
+    # Naming the subject in the middle ("what tea do I prefer") is still a pointed question about
+    # one thing, and it was slipping through as ordinary conversation.
+    if ($q -match '(?i)\bwhat (?:\w+ ){1,3}do i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Specific'}
     return ''
 }
 # Knowledge arrives as one line per entry, prefixed with its category. A style note is guidance

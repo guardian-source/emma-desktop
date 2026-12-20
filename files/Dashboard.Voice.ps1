@@ -1192,17 +1192,18 @@ function Start-Conversation([string]$message) {
             if ($recallEnabled -and $personalRecall -and -not (Test-GuardianTopic ([string]$history[-1].content))) {
                 $prefKind=Get-EmmaPreferenceQuestionKind ([string]$history[-1].content)
                 if ($prefKind) {
-                    $saved=Test-EmmaSavedPreference $knowledge
-                    if (-not $saved) {
-                        if ($prefKind -eq 'Broad') {
-                            # The wording of a general question rarely names an entry, so anything
-                            # held of that kind can still answer it.
+                    if ($prefKind -eq 'Broad') {
+                        # The wording of a general question rarely names an entry, so anything held
+                        # of that kind can answer it.
+                        $saved=Test-EmmaSavedPreference $knowledge
+                        if (-not $saved) {
                             try {foreach($held in (Convert-EmmaKnowledge (Read-EmmaKnowledge)).entries) {if ($held.category -notin @('style','lesson')) {$saved=$true;break}}} catch {}
-                        } else {
-                            # A pointed question names its subject, which may be saved in an entry the
-                            # score did not surface. Only an unrecorded subject is turned away.
-                            try {$saved=Test-EmmaPreferenceSubjectHeld (Convert-EmmaKnowledge (Read-EmmaKnowledge)) ([string]$history[-1].content)} catch {}
                         }
+                    } else {
+                        # A pointed question is judged by whether the thing it names is saved. What the
+                        # recall score happened to surface is not evidence about that thing, and
+                        # answering on the strength of it is how a car nobody mentioned got named.
+                        try {$saved=Test-EmmaPreferenceSubjectHeld (Convert-EmmaKnowledge (Read-EmmaKnowledge)) ([string]$history[-1].content)} catch {}
                     }
                     if (-not $saved) {
                         $said="I don't have that recorded. If you tell me, I can keep it."
