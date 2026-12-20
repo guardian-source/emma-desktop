@@ -49,6 +49,15 @@ $script:pendingInterrupt=$null
 $script:voiceNext=[datetime]::MinValue
 $script:conversation=@()
 $script:worker=$null
+function Add-EmmaLocalTurn([string]$user,[string]$reply) {
+    # A reply she produces without the model still belongs in the conversation she reads back from.
+    # Without this, "what did I just say" returned an older turn and the model never saw what had
+    # just been agreed locally, so she would answer as though the exchange had not happened.
+    if ([string]::IsNullOrWhiteSpace($user) -or [string]::IsNullOrWhiteSpace($reply)) {return}
+    $script:conversation+=@{role='user';content=$user}
+    $script:conversation+=@{role='assistant';content=$reply}
+    $script:conversation=@(Get-BoundedConversation $script:conversation)
+}
 $script:reviewCancel=$null
 $script:speechQueue=[System.Collections.Concurrent.ConcurrentQueue[string]]::new()
 $script:workerResult=$null
@@ -779,6 +788,7 @@ function Start-Conversation([string]$message) {
                 $reply='Email cancelled. Nothing was sent.'
                 Add-ConversationLine 'Emma' $reply
                 Set-VoiceMessage 'Email draft cancelled.'
+                Add-EmmaLocalTurn $message $reply
                 Speak-VoiceReply $reply
                 return
             }
@@ -793,6 +803,7 @@ function Start-Conversation([string]$message) {
                 $reply='I had "'+$heard+'" as the address, and that is not a full one. Say it as name at domain dot com, or type it in the box, or say cancel.'
                 Add-ConversationLine 'Emma' $reply
                 Set-VoiceMessage 'Waiting for a full email address.'
+                Add-EmmaLocalTurn $message $reply
                 Speak-VoiceReply $reply
                 return
             }
@@ -800,6 +811,7 @@ function Start-Conversation([string]$message) {
                 $reply=Get-EmmaMailDraftQuestion $mailStage
                 Add-ConversationLine 'Emma' $reply
                 Set-VoiceMessage 'Composing an email; waiting for your answer.'
+                Add-EmmaLocalTurn $message $reply
                 Speak-VoiceReply $reply
                 return
             }
@@ -817,6 +829,7 @@ function Start-Conversation([string]$message) {
             $reply=Get-EmmaMailDraftQuestion $mailStage
             Add-ConversationLine 'Emma' $reply
             Set-VoiceMessage 'Composing an email; waiting for your answer.'
+            Add-EmmaLocalTurn $message $reply
             Speak-VoiceReply $reply
             return
         }
@@ -826,6 +839,7 @@ function Start-Conversation([string]$message) {
             $reply='I cannot send that yet because no Gmail login is saved on this computer. Open the Mail tab, save your address and app password, then ask me again.'
             Add-ConversationLine 'Emma' $reply
             Set-VoiceMessage 'Email not sent: no saved Gmail login.'
+            Add-EmmaLocalTurn $message $reply
             Speak-VoiceReply $reply
             return
         }
@@ -835,6 +849,7 @@ function Start-Conversation([string]$message) {
             $reply='Email cancelled. Nothing was sent.'
             Add-ConversationLine 'Emma' $reply
             Set-VoiceMessage 'Email cancelled at the approval step.'
+            Add-EmmaLocalTurn $message $reply
             Speak-VoiceReply $reply
             return
         }
@@ -846,6 +861,7 @@ function Start-Conversation([string]$message) {
         $reply=if($sent.Ok){'Sent to '+$mailRecipient+'. '+$sent.Message}else{'I could not send it. '+$sent.Message}
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage $reply
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -885,6 +901,7 @@ function Start-Conversation([string]$message) {
         Pause-EmmaAction
         Add-ConversationLine 'You' $message
         Add-ConversationLine 'Emma' $safetyReply
+        Add-EmmaLocalTurn $message $safetyReply
         Set-VoiceMessage 'Safety reply answered locally with the fixed supportive template.'
         Speak-VoiceReply $safetyReply
         return
@@ -914,6 +931,7 @@ function Start-Conversation([string]$message) {
         }
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Personal note answered locally; saved only with agreement.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -924,6 +942,7 @@ function Start-Conversation([string]$message) {
         $reply='Left it out.'
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Personal note offer declined.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -941,6 +960,7 @@ function Start-Conversation([string]$message) {
             $reply='I can remember that '+$personalFact.Sentence+'. Shall I?'
             Add-ConversationLine 'Emma' $reply
             Set-VoiceMessage 'Personal note offered; nothing saved yet.'
+            Add-EmmaLocalTurn $message $reply
             Speak-VoiceReply $reply
             return
         }
@@ -955,6 +975,7 @@ function Start-Conversation([string]$message) {
         $reply=if ($message -match '(?i)\b(?:time|clock)\b') {'It is '+$now.ToString('HH:mm')+' on '+$now.ToString('dddd d MMMM yyyy')+'.'} else {'Today is '+$now.ToString('dddd d MMMM yyyy')+'.'}
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Clock answered from the local system time; no model call.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -970,6 +991,7 @@ function Start-Conversation([string]$message) {
         $reply=if ($lastSaid) {'You said: "'+$lastSaid+'"'} else {'Nothing yet. That was your first message this session.'}
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Previous remark read back from the saved conversation; no model call.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -981,6 +1003,7 @@ function Start-Conversation([string]$message) {
         $reply='I cannot look up postcodes, so I cannot tell you which area '+$postcodeAsk+' is in or what council tax band applies to it. The official GOV.UK council tax checker at https://www.gov.uk/council-tax-bands will give you the band once you enter the full address.'
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Postcode question answered locally; no lookup or model guess.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -996,6 +1019,7 @@ function Start-Conversation([string]$message) {
         $reply='Status report, Higgs. '+$voiceMode+'. '+$researchMode+'. '+$visualMode+'. '+$lessonCount+' saved learning method(s). No new internet or hardware diagnostic was run for this report.'
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Local co-pilot status report.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -1004,7 +1028,7 @@ function Start-Conversation([string]$message) {
     if (-not $customRoute -and $message -match '(?i)^(?:okay|ok|yes|alright|sure)[.!?]*$' -and $script:conversation.Count -ge 2 -and (Test-EmmaUnconfirmedWebClaim ([string]$script:conversation[-1].content))) {
         Add-ConversationLine 'You' $message
         $reply=Get-EmmaNoWebActionReply
-        Add-ConversationLine 'Emma' $reply;Set-VoiceMessage 'No browser search pending.';Speak-VoiceReply $reply;return
+        Add-ConversationLine 'Emma' $reply;Set-VoiceMessage 'No browser search pending.';Add-EmmaLocalTurn $message $reply;Speak-VoiceReply $reply;return
     }
     if (Test-EmmaInternetCapabilityQuestion $routeMessage) {
         Pause-EmmaAction
@@ -1012,6 +1036,7 @@ function Start-Conversation([string]$message) {
         $reply='I can use online research, read supported GOV.UK, English Wikipedia, Nissan global release and NBER paper pages, and open real Google searches in your browser. I cannot see Google results or control the browser. I have not tested a network connection for this question.'
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Internet capability explanation; no network request.'
+        Add-EmmaLocalTurn $message $reply
         Speak-VoiceReply $reply
         return
     }
@@ -1022,7 +1047,7 @@ function Start-Conversation([string]$message) {
         if ($website.Action -eq 'Clarify') {
             Add-ConversationLine 'You' $message
             $reply='What public topic should I search Google for? Say Google followed by the exact topic.'
-            Add-ConversationLine 'Emma' $reply;Set-VoiceMessage 'Search topic needed; no request sent.';Speak-VoiceReply $reply;return
+            Add-ConversationLine 'Emma' $reply;Set-VoiceMessage 'Search topic needed; no request sent.';Add-EmmaLocalTurn $message $reply;Speak-VoiceReply $reply;return
         }
         if ($website.Action -eq 'Invalid') {Set-VoiceMessage 'Use a public HTTPS address, a supported website name, or a source number shown in Research sources.';return}
         if ($website.Action -eq 'Read') {
