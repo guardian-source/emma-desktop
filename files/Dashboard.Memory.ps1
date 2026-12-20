@@ -197,13 +197,17 @@ function Get-EmmaPersonalFact([string]$message) {
     if ($t.Length -lt 10 -or $t.Length -gt 200) {return $null}
     if ($t -match '\?') {return $null}
     if ($t -match '[.!]\s') {return $null}
-    if ($t -notmatch '(?i)^(?:my|our)\s+([\p{L}\p{Nd}][\p{L}\p{Nd} ''_-]{1,47}?)\s+(?:is|are|was|were)\s+(\S.{0,199})$') {return $null}
+    # A sentence often opens with a joining word, as in "And secondly, my preference would be Earl
+    # Grey", which is the same statement as the plain form and was being missed. The copula is
+    # widened for the same reason: "would be" states a preference as plainly as "is".
+    $lead='(?:(?:and|so|also|but|then|well|ok|okay|firstly|secondly|thirdly|finally)[,]?\s+){0,2}'
+    if ($t -notmatch ('(?i)^'+$lead+'(?:my|our)\s+([\p{L}\p{Nd}][\p{L}\p{Nd} ''_-]{1,47}?)\s+(?:is|are|was|were|would be|will be)\s+(\S.{0,199})$')) {return $null}
     $rawKey=$Matches[1];$value=$Matches[2].Trim().TrimEnd('.','!')
     if ($value.Length -lt 2) {return $null}
     $key=Get-EmmaKnowledgeKey ($rawKey -replace "'",'')
     if (-not $key) {return $null}
     $category=if ($key -match '(?i)favou?rite') {'preference'} else {'fact'}
-    $stated=($t.TrimEnd('.','!') -replace '(?i)^(?:my|our)\s+','your ')
+    $stated=($t.TrimEnd('.','!') -replace ('(?i)^'+$lead+'(?:my|our)\s+'),'your ')
     return [pscustomobject]@{Key=$key;Value=$value;Category=$category;Sentence=$stated}
 }
 function Add-EmmaProfileNote([string]$profile,[string]$note) {

@@ -693,6 +693,14 @@ function Test-EmmaUnconfirmedWebClaim([string]$reply,[bool]$hasEvidence=$false) 
     return $false
 }
 # The host clock answers these locally; they are never sent to a search provider.
+function Test-EmmaRecallLastSaid([string]$text) {
+    # What the person said a moment ago is already in the transcript she holds. Left to the model
+    # it invents a previous remark, which reads as not having listened at all.
+    if ([string]::IsNullOrWhiteSpace($text)) {return $false}
+    $t=$text.Trim()
+    if ($t.Length -gt 120) {return $false}
+    return [bool]($t -match '(?i)\b(?:what (?:did|have) i (?:just )?(?:say|said)|what was (?:the|my) last (?:thing|message|question)|do you remember what i(?:''ve| have)? (?:just )?(?:said|say))\b')
+}
 function Test-EmmaClockQuestion([string]$text) {
     if ([string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 140) {return $false}
     $t=Get-EmmaWebCommandText $text

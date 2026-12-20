@@ -958,6 +958,21 @@ function Start-Conversation([string]$message) {
         Speak-VoiceReply $reply
         return
     }
+
+    # Asked what they said a moment ago, she reads it back from the transcript rather than guessing.
+    if (Test-EmmaRecallLastSaid $message) {
+        Pause-EmmaAction
+        Add-ConversationLine 'You' $message
+        $lastSaid=''
+        for ($i=@($script:conversation).Count-1; $i -ge 0; $i--) {
+            if ([string]$script:conversation[$i].role -eq 'user') {$lastSaid=([string]$script:conversation[$i].content).Trim();break}
+        }
+        $reply=if ($lastSaid) {'You said: "'+$lastSaid+'"'} else {'Nothing yet. That was your first message this session.'}
+        Add-ConversationLine 'Emma' $reply
+        Set-VoiceMessage 'Previous remark read back from the saved conversation; no model call.'
+        Speak-VoiceReply $reply
+        return
+    }
     # A postcode cannot be looked up locally, so answer it here instead of letting the model guess a place.
     $postcodeAsk=Get-EmmaPostcodeQuestion $message
     if ($postcodeAsk) {
