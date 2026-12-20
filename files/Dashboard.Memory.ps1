@@ -366,10 +366,14 @@ function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$tru
     $preferenceOverview=$query -match '(?i)\b(?:what|which) (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat are my (?:preferences|likes|favou?rites)\b'
     # Asked about one named taste, a saved entry that names it back is the answer even when the
     # wording of the question shares no key with it: "do I like tea" against "Yorkshire Tea".
-    $pointedPreference=$query -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:favou?rite|preferred|preference)\b|\bdo i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat \w+ do i (?:like|love|prefer|enjoy|favou?r)\b'
+    $pointedPreference=$query -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:\w+ )?(?:favou?rite|preferred|preference)\b|\bdo i (?:like|love|prefer|enjoy|favou?r)\b|\bwhat \w+ do i (?:like|love|prefer|enjoy|favou?r)\b'
+    # A question about a saved taste answered with the style note attached produced remarks about
+    # her own answering instructions, offered as though they were the person's preferences.
+    $preferenceAsk=$preferenceOverview -or $pointedPreference -or ($query -match '(?i)\bwhat (?:other|else) (?:\w+ ){1,3}do i (?:like|love|prefer|enjoy|favou?r)\b')
     $ranked=@()
     foreach($entry in $clean.entries) {
         if ($entry.category -eq 'lesson') {continue}
+        if ($preferenceAsk -and $entry.category -eq 'style') {continue}
         if ((-not $allowPersonal -and $entry.category -ne 'style') -or (-not $includeStyle -and $entry.category -eq 'style')) {continue}
         $score=0
         $keys=@(Get-MemoryWords $entry.key)

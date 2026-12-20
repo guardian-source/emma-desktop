@@ -952,7 +952,10 @@ function Start-Conversation([string]$message) {
     $personalFact=if ($script:recallEnabled -and ($null -eq $memoryPersonalRecall -or $memoryPersonalRecall.Checked)) {Get-EmmaPersonalFact $message} else {$null}
     if ($personalFact) {
         $already=$false
-        try {foreach ($entry in (Read-EmmaKnowledge).entries) {if ($entry.key -ceq $personalFact.Key -and $entry.value -ceq $personalFact.Value) {$already=$true}}} catch {}
+        # Comparing the key as well as the value stored the same preference again whenever it was
+        # said differently, so "I prefer Earl Grey" could add a third copy of Earl Grey. The value
+        # is what the person actually told her, so that is what decides it is already known.
+        try {foreach ($entry in (Read-EmmaKnowledge).entries) {if (([string]$entry.value).Trim() -ieq ([string]$personalFact.Value).Trim()) {$already=$true}}} catch {}
         if (-not $already) {
             Pause-EmmaAction
             Add-ConversationLine 'You' $message
@@ -993,7 +996,11 @@ function Start-Conversation([string]$message) {
                     $held=Read-EmmaKnowledge
                     if ($prefKind -eq 'List') {
                         $values=@()
-                        foreach ($entry in $held.entries) {if ($entry.category -notin @('style','lesson')) {$values+=[string]$entry.value}}
+                        foreach ($entry in $held.entries) {
+                            if ($entry.category -in @('style','lesson')) {continue}
+                            $value=[string]$entry.value
+                            if ($values -notcontains $value) {$values+=$value}
+                        }
                         $saved=$values.Count -gt 0
                         if ($saved) {$reply='From what you have saved: '+($values -join '; ')+'.'}
                     } elseif ($prefKind -eq 'Broad') {
