@@ -659,7 +659,7 @@ function Get-NormalizedVoiceText([string]$text) {
 }
 function Test-VoiceStopCommand([string]$text,[string]$spoken) {
     $normalized=Get-NormalizedVoiceText $text
-    if ($normalized -notmatch '^emma (?:stop|wait|pause|be quiet)(?: please)?$') {return $false}
+    if ($normalized -notmatch '^(?:emma (?:stop|wait|pause|be quiet)|(?:no )?(?:stop|stop it|be quiet|quiet))(?: please)?$') {return $false}
     $played=Get-NormalizedVoiceText $spoken
     $command=($normalized -replace ' please$','')
     return (-not (' '+$played+' ').Contains(' '+$command+' '))
@@ -766,7 +766,7 @@ function Test-EmmaRecallLastSaid([string]$text) {
     if ([string]::IsNullOrWhiteSpace($text)) {return $false}
     $t=$text.Trim()
     if ($t.Length -gt 120) {return $false}
-    return [bool]($t -match '(?i)\b(?:what (?:did|have) i (?:just )?(?:say|said)|what was (?:the|my) last (?:thing|message|question)|do you remember what i(?:''ve| have)? (?:just )?(?:said|say))\b')
+    return [bool]($t -match '(?i)\b(?:what (?:did|have) i (?:just )?(?:say|said)|what (?:did|have) i just (?:ask|asked)|what (?:did|have) i (?:ask|asked) (?:you|me)|what (?:did|have) i ask(?:ed)?\s*[?.!]*$|what was (?:the|my) last (?:thing|message|question)|what (?:was|is) my last question|do you remember what i(?:''ve| have)? (?:just )?(?:said|say))\b')
 }
 function Test-EmmaClockQuestion([string]$text) {
     if ([string]::IsNullOrWhiteSpace($text) -or $text.Length -gt 140) {return $false}

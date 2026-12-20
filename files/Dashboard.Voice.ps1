@@ -1045,7 +1045,9 @@ function Start-Conversation([string]$message) {
         for ($i=@($script:conversation).Count-1; $i -ge 0; $i--) {
             if ([string]$script:conversation[$i].role -eq 'user') {$lastSaid=([string]$script:conversation[$i].content).Trim();break}
         }
-        $reply=if ($lastSaid) {'You said: "'+$lastSaid+'"'} else {'Nothing yet. That was your first message this session.'}
+        # Reading back a question as something you said sounds as though she was not listening.
+        $recallVerb=if ($message -match '(?i)\b(?:ask|asked|question)\b') {'asked'} else {'said'}
+        $reply=if ($lastSaid) {'You '+$recallVerb+': "'+$lastSaid+'"'} else {'Nothing yet. That was your first message this session.'}
         Add-ConversationLine 'Emma' $reply
         Set-VoiceMessage 'Previous remark read back from the saved conversation; no model call.'
         Add-EmmaLocalTurn $message $reply
