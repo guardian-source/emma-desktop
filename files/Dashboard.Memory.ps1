@@ -308,6 +308,21 @@ function Get-EmmaKnowledgeCommand([string]$message) {
     $action=if($valid){'Set'}else{'Invalid'}
     return [pscustomobject]@{Action=$action;Key=$key;Value=$value;Category=$category}
 }
+# People rarely reuse the exact wording they stored: "preferred" for a saved "preference",
+# or "teas" for "tea". Matching on the shared word stem lets those line up without lowering the
+# score threshold that keeps unrelated entries out of the conversation.
+function Test-EmmaWordMatch([string]$left,[string]$right) {
+    if ([string]::IsNullOrEmpty($left) -or [string]::IsNullOrEmpty($right)) {return $false}
+    $a=$left.ToLowerInvariant();$b=$right.ToLowerInvariant()
+    if ($a -ceq $b) {return $true}
+    if ($a.Length -ge 4 -and $a.EndsWith('s') -and $a.Substring(0,$a.Length-1) -ceq $b) {return $true}
+    if ($b.Length -ge 4 -and $b.EndsWith('s') -and $b.Substring(0,$b.Length-1) -ceq $a) {return $true}
+    $short=[Math]::Min($a.Length,$b.Length)
+    if ($short -lt 5) {return $false}
+    $i=0
+    while($i -lt $short -and $a[$i] -ceq $b[$i]) {$i++}
+    return ($i -ge 5)
+}
 function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$true,[bool]$allowPersonal=$true) {
     $clean=Convert-EmmaKnowledge $data
     $words=@(Get-MemoryWords $query)
@@ -319,7 +334,12 @@ function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$tru
         $score=0
         $keys=@(Get-MemoryWords $entry.key)
         $values=@(Get-MemoryWords $entry.value)
-        foreach($word in $words) {if($word -in $keys){$score+=4}elseif($word -in $values){$score++}}
+        foreach($word in $words) {
+            $keyHit=$false
+            foreach($k in $keys) {if (Test-EmmaWordMatch $word $k) {$keyHit=$true;break}}
+            if ($keyHit) {$score+=4;continue}
+            foreach($v in $values) {if (Test-EmmaWordMatch $word $v) {$score++;break}}
+        }
         if ($personalOverview) {$score+=4}
         if ($includeStyle -and $entry.category -eq 'style') {$score+=2}
         if ($score -lt 2) {continue}

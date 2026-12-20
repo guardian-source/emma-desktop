@@ -1565,7 +1565,7 @@ function Test-EmmaPersonalMemoryQuestion([string]$question) {
     if ([string]::IsNullOrWhiteSpace($question)) {return $false}
     $q=$question.Trim()
     if ($q.Length -gt 300) {return $false}
-    return [bool]($q -match '(?i)\b(?:about me|about myself|remember me|know me|who am i|my (?:preferences?|profile|details|settings)|(?:what|that) i (?:just )?(?:said|told you))\b')
+    return [bool]($q -match '(?i)\b(?:about me|about myself|remember me|know me|who am i|my (?:preferences?|preferred|profile|details|settings)|(?:what|that) i (?:just )?(?:said|told you))\b')
 }
 function Test-EmmaUnverifiedSpecifics([string]$question,[string]$reply) {
     # A specific claim about a named place, organisation or person, produced with no retrieved
