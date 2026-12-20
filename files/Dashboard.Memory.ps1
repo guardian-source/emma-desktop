@@ -353,7 +353,10 @@ function Test-EmmaPreferenceSubjectHeld($data,[string]$question) {
     $words=@(Get-MemoryWords $question | Where-Object {$_ -notin $generic})
     if ($words.Count -eq 0) {return $true}
     $blob=((@($data.entries) | ForEach-Object {([string]$_.key+' '+[string]$_.value)}) -join ' ').ToLowerInvariant()
-    foreach($w in $words) {if ($blob.Contains($w)) {return $true}}
+    # Words are compared with the same stemming recall uses, so "secondary" finds a saved
+    # "second preference" rather than being treated as a subject that was never recorded.
+    $blobWords=@($blob -split '[^a-z0-9'']+' | Where-Object {$_})
+    foreach($w in $words) {foreach($b in $blobWords) {if (Test-EmmaWordMatch $w $b) {return $true}}}
     return $false
 }
 function Find-EmmaKnowledgeContext($data,[string]$query,[bool]$includeStyle=$true,[bool]$allowPersonal=$true) {

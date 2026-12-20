@@ -963,6 +963,17 @@ function Start-Conversation([string]$message) {
             Add-EmmaLocalTurn $message $reply
             Speak-VoiceReply $reply
             return
+        } else {
+            # Saying it again when it is already saved used to fall through to the model, which
+            # answered with commentary and claimed to have noted it. Nothing was being noted.
+            Pause-EmmaAction
+            Add-ConversationLine 'You' $message
+            $reply='I already have that saved: '+$personalFact.Sentence+'.'
+            Add-ConversationLine 'Emma' $reply
+            Set-VoiceMessage 'Personal note already saved; nothing new offered.'
+            Add-EmmaLocalTurn $message $reply
+            Speak-VoiceReply $reply
+            return
         }
     }
 

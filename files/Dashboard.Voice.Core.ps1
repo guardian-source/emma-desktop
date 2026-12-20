@@ -77,8 +77,8 @@ function Get-EmmaPreferenceQuestionKind([string]$question) {
     # list of what has actually been saved. Left to the model this turned into guesses about what
     # the person probably would not like, which is a preference invented rather than recalled.
     if ($q -match '(?i)\bwhat (?:other|else) (?:\w+ ){1,3}do i (?:like|love|prefer|enjoy|favou?r)\b') {return 'List'}
-    if ($q -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:favou?rite|preferred|preference)\b') {return 'Specific'}
-    if ($q -match '(?i)\bwhat(?:''s| is) my (?:favou?rite|preferred|preference)\b') {return 'Specific'}
+    if ($q -match '(?i)\b(?:what|which) (?:is|are|was|were) my (?:\w+ )?(?:favou?rite|preferred|preference)\b') {return 'Specific'}
+    if ($q -match '(?i)\bwhat(?:''s| is) my (?:\w+ )?(?:favou?rite|preferred|preference)\b') {return 'Specific'}
     if ($q -match '(?i)\bdo i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Specific'}
     if ($q -match '(?i)\bwhat (?:else )?(?:do|did) i (?:like|love|prefer|enjoy|favou?r)\b') {return 'Broad'}
     if ($q -match '(?i)\bwhat are my (?:preferences|likes|favou?rites)\b') {return 'Broad'}
