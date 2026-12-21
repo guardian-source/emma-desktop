@@ -22,6 +22,10 @@ no remote server holding your conversation history.
   and sentences that are not supported by the record they cite are removed rather than shown.
 - **Expressions and a drawn interface.** Her expression follows what she is saying, and the
   buttons carry small icons so the interface reads at a glance.
+- **Posting to your own accounts.** She publishes to a Bluesky account and to a Facebook Page,
+  using logins you supply once and that are encrypted for your Windows account. Ask her to draft a
+  post and she writes one into the same box you can edit; nothing leaves until you have read it in
+  full and approved it, and the tab says plainly that a post is public and cannot be recalled.
 - **Phone access, optionally.** A small local server lets you reach her from a phone over
   [Tailscale](https://tailscale.com), if you want that. It is entirely optional.
 
