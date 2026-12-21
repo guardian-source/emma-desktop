@@ -252,6 +252,69 @@ $mailTimer.Add_Tick({Invoke-EmmaMailCheck $false})
 $organiserTimer=New-Object Windows.Forms.Timer
 $organiserTimer.Interval=15000
 $organiserTimer.Add_Tick({Invoke-EmmaOrganiserTick})
+$socialPage=New-Page 'Social' -InTools
+$socialPanel=New-Object Windows.Forms.FlowLayoutPanel;$socialPanel.Dock='Fill';$socialPanel.FlowDirection='TopDown';$socialPanel.WrapContents=$false;$socialPanel.AutoScroll=$true;$socialPage.Controls.Add($socialPanel)
+$socialInfo=New-Object Windows.Forms.Label;$socialInfo.AutoSize=$false;$socialInfo.Width=690;$socialInfo.Height=120
+$socialInfo.Text='Post to Bluesky from here, using your own account. Create an app password in Bluesky settings under Privacy and security, then App passwords, and paste it below once. It is encrypted for your Windows account, never shown to Emma and never sent anywhere. Every post is shown to you in full and leaves only when you approve it. Bluesky allows 300 characters. X and Facebook are not enabled yet: X charges for every post and Facebook only allows Pages to be posted to by an app.'
+$socialPanel.Controls.Add($socialInfo)
+$socialHandleLabel=New-Object Windows.Forms.Label;$socialHandleLabel.AutoSize=$true;$socialHandleLabel.Text='Your Bluesky handle (for example yourname.bsky.social)';$socialPanel.Controls.Add($socialHandleLabel)
+$socialHandle=New-Object Windows.Forms.TextBox;$socialHandle.Width=360;$socialHandle.MaxLength=253;$socialPanel.Controls.Add($socialHandle)
+$socialPassLabel=New-Object Windows.Forms.Label;$socialPassLabel.AutoSize=$true;$socialPassLabel.Text='Bluesky app password (four groups of four, spaces are fine)';$socialPanel.Controls.Add($socialPassLabel)
+$socialPass=New-Object Windows.Forms.TextBox;$socialPass.Width=360;$socialPass.MaxLength=40;$socialPass.UseSystemPasswordChar=$true;$socialPanel.Controls.Add($socialPass)
+$socialSave=New-Object Windows.Forms.Button;$socialSave.Text='Save Bluesky login';$socialSave.AutoSize=$true;$socialPanel.Controls.Add($socialSave)
+$socialTest=New-Object Windows.Forms.Button;$socialTest.Text='Test connection';$socialTest.AutoSize=$true;$socialPanel.Controls.Add($socialTest)
+$socialForget=New-Object Windows.Forms.Button;$socialForget.Text='Forget saved login';$socialForget.AutoSize=$true;$socialPanel.Controls.Add($socialForget)
+$socialOpen=New-Object Windows.Forms.Button;$socialOpen.Text='Open Bluesky app passwords';$socialOpen.AutoSize=$true;$socialPanel.Controls.Add($socialOpen)
+$socialDivider=New-Object Windows.Forms.Label;$socialDivider.AutoSize=$false;$socialDivider.Width=690;$socialDivider.Height=26;$socialDivider.Text='New post';$socialDivider.ForeColor=$muted;$socialPanel.Controls.Add($socialDivider)
+$socialText=New-Object Windows.Forms.TextBox;$socialText.Width=690;$socialText.Height=140;$socialText.Multiline=$true;$socialText.ScrollBars='Vertical';$socialText.MaxLength=300;$socialText.BackColor=$surface;$socialText.ForeColor=$fg;$socialPanel.Controls.Add($socialText)
+$socialCount=New-Object Windows.Forms.Label;$socialCount.AutoSize=$true;$socialCount.Text='0 of 300 characters';$socialPanel.Controls.Add($socialCount)
+$socialPost=New-Object Windows.Forms.Button;$socialPost.Text='Review and post';$socialPost.AutoSize=$true;$socialPanel.Controls.Add($socialPost)
+$socialStatus=New-Object Windows.Forms.TextBox;$socialStatus.Multiline=$true;$socialStatus.ReadOnly=$true;$socialStatus.ScrollBars='Vertical';$socialStatus.Width=690;$socialStatus.Height=96;$socialStatus.BackColor=[Drawing.Color]::White;$socialStatus.Text='Nothing posted from this tab yet.';$socialPanel.Controls.Add($socialStatus)
+$socialSave.Add_Click({
+    $result=Save-EmmaBlueskyCredential $socialHandle.Text $socialPass.Text
+    $socialStatus.Text=$result.Message
+    if ($result.Ok) {$socialPass.Text=''}
+})
+$socialForget.Add_Click({$socialStatus.Text=(Remove-EmmaBlueskyCredential).Message})
+$socialTest.Add_Click({$socialStatus.Text=(Invoke-EmmaBlueskyCheck).Message})
+$socialOpen.Add_Click({
+    try {
+        Start-Process 'https://bsky.app/settings/app-passwords'
+        $socialStatus.Text='Opened the Bluesky app password page in your browser. Create one named EMMA, copy it, paste it above and save.'
+    } catch {
+        $socialStatus.Text='The app password page could not be opened. In Bluesky, go to Settings, then Privacy and security, then App passwords.'
+    }
+})
+$socialText.Add_TextChanged({$socialCount.Text=(''+$socialText.Text.Length+' of 300 characters')})
+$socialPost.Add_Click({
+    $text=([string]$socialText.Text).Trim()
+    if (-not $text) {$socialStatus.Text='Type the post first, then review and post.';return}
+    if ($text.Length -gt 300) {$socialStatus.Text=('That post is '+$text.Length+' characters. Bluesky allows 300.');return}
+    $confirm="Post this to Bluesky?`r`n`r`n"+$text+"`r`n`r`nIt will be public on your profile, and this tab cannot delete it afterwards."
+    if ([Windows.Forms.MessageBox]::Show($confirm,'Post to Bluesky','YesNo','Question') -ne 'Yes') {
+        $socialStatus.Text='Post cancelled. Nothing was published.'
+        return
+    }
+    $result=Invoke-EmmaBlueskyPost $text
+    if ($result.Ok) {
+        $socialStatus.Text=$result.Message
+        if ($result.Link) {$socialStatus.Text=$result.Message+' '+$result.Link}
+        $socialText.Text=''
+    } else {
+        $socialStatus.Text=$result.Message
+    }
+})
+# Her voice library is loaded further down the file, so the saved handle is read when the window
+# opens rather than here, otherwise the function would not exist yet.
+$form.Add_Load({
+    try {
+        $savedBluesky=Get-EmmaBlueskyCredential
+        if ($null -ne $savedBluesky) {
+            $socialHandle.Text=$savedBluesky.Handle
+            $socialStatus.Text=('A Bluesky login is saved for '+$savedBluesky.Handle+'. Use Test connection to check it.')
+        }
+    } catch {}
+})
 $organiserTimer.Start()
 $mailNotify.Add_CheckedChanged({
     if ($mailNotify.Checked) {

@@ -2624,6 +2624,151 @@ function Get-EmmaMailLogPath {
     $dir=if ($PSScriptRoot) {$PSScriptRoot} elseif ($PSCommandPath) {Split-Path -Parent $PSCommandPath} else {[Environment]::GetFolderPath('ApplicationData')}
     return (Join-Path $dir 'emma-mail-log.txt')
 }
+# ---- Posting to Bluesky through the users own account -------------------------------------
+# The app password is encrypted for the Windows account with DPAPI, exactly like the Gmail one,
+# and kept in emma-bluesky.dat beside the program. Nothing is published without an approval that
+# shows the whole post first, and the password is never placed in the conversation or the model.
+function Get-EmmaBlueskyStorePath {
+    $dir=if ($PSScriptRoot) {$PSScriptRoot} elseif ($PSCommandPath) {Split-Path -Parent $PSCommandPath} else {[Environment]::GetFolderPath('ApplicationData')}
+    return (Join-Path $dir 'emma-bluesky.dat')
+}
+function Test-EmmaBlueskyHandle([string]$value) {
+    if ([string]::IsNullOrWhiteSpace($value)) {return $false}
+    $v=$value.Trim().TrimStart('@')
+    if ($v.Length -lt 3 -or $v.Length -gt 253) {return $false}
+    if ($v -match '[\s\r\n]') {return $false}
+    # Bluesky handles are domain names, so a dot is required and nothing else odd is allowed.
+    return [bool]($v -match '^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$')
+}
+# Bluesky shows an app password as four groups of four joined by dashes, and people paste it with
+# spaces or with the dashes missing, so all three forms are accepted and stored the same way.
+function Get-EmmaBlueskyAppPasswordNormalized([string]$value) {
+    $v=([string]$value).Trim()
+    if (-not $v) {return ''}
+    $v=($v -replace '\s+','-')
+    if ($v -match '^[A-Za-z0-9]{16}$') {$v=($v -replace '^(.{4})(.{4})(.{4})(.{4})$','$1-$2-$3-$4')}
+    return $v
+}
+function Test-EmmaBlueskyAppPassword([string]$value) {
+    if ([string]::IsNullOrWhiteSpace($value)) {return $false}
+    $v=Get-EmmaBlueskyAppPasswordNormalized $value
+    return [bool]($v -match '^[A-Za-z0-9]{4}(?:-[A-Za-z0-9]{4}){3}$')
+}
+function Save-EmmaBlueskyCredential([string]$handle,[string]$appPassword) {
+    $handle=([string]$handle).Trim().TrimStart('@')
+    $appPassword=Get-EmmaBlueskyAppPasswordNormalized $appPassword
+    if (-not (Test-EmmaBlueskyHandle $handle)) {
+        return [pscustomobject]@{Ok=$false;Message='That does not look like a Bluesky handle. Use the full handle, such as yourname.bsky.social.'}
+    }
+    if (-not (Test-EmmaBlueskyAppPassword $appPassword)) {
+        return [pscustomobject]@{Ok=$false;Message='That does not look like a Bluesky app password. It is four groups of four characters with dashes, from Bluesky settings, Privacy and security, App passwords.'}
+    }
+    try {
+        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+        $json=@{handle=$handle;password=$appPassword} | ConvertTo-Json -Compress
+        $entropy=[Text.Encoding]::UTF8.GetBytes('EMMA-bluesky-v1')
+        $blob=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($json),$entropy,'CurrentUser')
+        [IO.File]::WriteAllText((Get-EmmaBlueskyStorePath),[Convert]::ToBase64String($blob),[Text.Encoding]::ASCII)
+        return [pscustomobject]@{Ok=$true;Message=('Saved for '+$handle+'. Only your Windows account can read it.')}
+    } catch {
+        return [pscustomobject]@{Ok=$false;Message='The Bluesky login could not be saved on this computer.'}
+    }
+}
+function Get-EmmaBlueskyCredential {
+    $path=Get-EmmaBlueskyStorePath
+    try {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {return $null}
+        if ((Get-Item -LiteralPath $path).Length -gt 8000) {return $null}
+        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+        $blob=[Convert]::FromBase64String(([IO.File]::ReadAllText($path)).Trim())
+        $entropy=[Text.Encoding]::UTF8.GetBytes('EMMA-bluesky-v1')
+        $clear=[Security.Cryptography.ProtectedData]::Unprotect($blob,$entropy,'CurrentUser')
+        $json=[Text.Encoding]::UTF8.GetString($clear) | ConvertFrom-Json -ErrorAction Stop
+        $handle=([string]$json.handle).Trim()
+        $appPassword=Get-EmmaBlueskyAppPasswordNormalized ([string]$json.password)
+        if (-not (Test-EmmaBlueskyHandle $handle)) {return $null}
+        if (-not (Test-EmmaBlueskyAppPassword $appPassword)) {return $null}
+        return [pscustomobject]@{Handle=$handle;Password=$appPassword}
+    } catch {return $null}
+}
+function Remove-EmmaBlueskyCredential {
+    try {
+        $path=Get-EmmaBlueskyStorePath
+        if (Test-Path -LiteralPath $path -PathType Leaf) {Remove-Item -LiteralPath $path -Force}
+        return [pscustomobject]@{Ok=$true;Message='The saved Bluesky login was removed from this computer.'}
+    } catch {
+        return [pscustomobject]@{Ok=$false;Message='The saved Bluesky login could not be removed.'}
+    }
+}
+function Get-EmmaBlueskyLimit { return 300 }
+# One session call, so a wrong or revoked app password is reported plainly instead of as a failure to post.
+function Invoke-EmmaBlueskySession($cred) {
+    $body=@{identifier=$cred.Handle;password=$cred.Password} | ConvertTo-Json -Compress
+    $session=Invoke-RestMethod -Uri 'https://bsky.social/xrpc/com.atproto.server.createSession' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 30
+    if (-not $session.accessJwt -or -not $session.did) {throw 'Bluesky did not return a usable session.'}
+    return $session
+}
+function Invoke-EmmaBlueskyCheck {
+    $cred=Get-EmmaBlueskyCredential
+    if ($null -eq $cred) {return [pscustomobject]@{Ok=$false;Message='No Bluesky login is saved yet. Enter your handle and an app password, then save them.'}}
+    try {
+        $session=Invoke-EmmaBlueskySession $cred
+        return [pscustomobject]@{Ok=$true;Message=('Signed in to Bluesky as '+$session.handle+'. Posting is ready.')}
+    } catch {
+        return [pscustomobject]@{Ok=$false;Message=('Bluesky would not accept that login. '+(Get-EmmaBlueskyFailure $_))}
+    }
+}
+function Get-EmmaBlueskyFailure($errorRecord) {
+    $detail=''
+    # PowerShell keeps the response body here, which is where Bluesky explains itself.
+    try {if ($errorRecord.ErrorDetails -and $errorRecord.ErrorDetails.Message) {$detail=[string]$errorRecord.ErrorDetails.Message}} catch {}
+    if (-not $detail) {try {
+        $response=$errorRecord.Exception.Response
+        if ($null -ne $response) {
+            $stream=$response.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader=New-Object IO.StreamReader($stream)
+                $text=$reader.ReadToEnd()
+                $reader.Close()
+                if ($text) {
+                    try {$parts=$text | ConvertFrom-Json -ErrorAction Stop; if ($parts.message) {$detail=[string]$parts.message} elseif ($parts.error) {$detail=[string]$parts.error}} catch {$detail=$text}
+                }
+            }
+        }
+    } catch {}}
+    if (-not $detail) {$detail=[string]$errorRecord.Exception.Message}
+    # A JSON body carries the useful sentence in its message or error field.
+    if ($detail -and $detail.TrimStart().StartsWith('{')) {
+        try {
+            $parsed=$detail | ConvertFrom-Json -ErrorAction Stop
+            if ($parsed.message) {$detail=[string]$parsed.message} elseif ($parsed.error) {$detail=[string]$parsed.error}
+        } catch {}
+    }
+    if ($detail.Length -gt 300) {$detail=$detail.Substring(0,300)}
+    return $detail.Trim()
+}
+function Invoke-EmmaBlueskyPost([string]$text) {
+    $text=([string]$text).Trim()
+    $limit=Get-EmmaBlueskyLimit
+    if (-not $text) {return [pscustomobject]@{Ok=$false;Message='There is nothing to post.'}}
+    if ($text.Length -gt $limit) {return [pscustomobject]@{Ok=$false;Message=('That post is '+$text.Length+' characters. Bluesky allows '+$limit+'.')}}
+    $cred=Get-EmmaBlueskyCredential
+    if ($null -eq $cred) {return [pscustomobject]@{Ok=$false;Message='No Bluesky login is saved yet. Enter your handle and an app password on the Social tab, then save them.'}}
+    try {
+        $session=Invoke-EmmaBlueskySession $cred
+        $now=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        $record=[ordered]@{'$type'='app.bsky.feed.post';text=$text;createdAt=$now}
+        $payload=[ordered]@{repo=$session.did;collection='app.bsky.feed.post';record=$record} | ConvertTo-Json -Depth 6 -Compress
+        $result=Invoke-RestMethod -Uri 'https://bsky.social/xrpc/com.atproto.repo.createRecord' -Method Post -ContentType 'application/json' -Headers @{Authorization=('Bearer '+$session.accessJwt)} -Body $payload -TimeoutSec 30
+        $link=''
+        if ($result.uri -and $result.uri -match '/app\.bsky\.feed\.post/([^/]+)$') {
+            $link='https://bsky.app/profile/'+$session.handle+'/post/'+$Matches[1]
+        }
+        return [pscustomobject]@{Ok=$true;Message='Posted to Bluesky.';Link=$link;Uri=[string]$result.uri}
+    } catch {
+        return [pscustomobject]@{Ok=$false;Message=('Bluesky did not accept the post. '+(Get-EmmaBlueskyFailure $_))}
+    }
+}
 function Test-EmmaMailAddress([string]$value) {
     if ([string]::IsNullOrWhiteSpace($value)) {return $false}
     $v=$value.Trim()
